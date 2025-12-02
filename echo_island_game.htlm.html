@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>The Four Keys of Echo Island (Full Game)</title>
+<style>
+  :root{
+    --bg:#eaf6f5; --panel:#ffffff; --accent:#0b6b63; --muted:#555;
+  }
+  body {
+    margin:0; padding:20px; font-family: Inter, Roboto, Arial, sans-serif;
+    background:linear-gradient(180deg,var(--bg),#dff0ec);
+    color:#0b3b37; display:flex; flex-direction:column; align-items:center;
+  }
+  .game {
+    width:900px; max-width:96%; min-height:600px; background:var(--panel);
+    border-radius:12px; box-shadow:0 10px 30px rgba(10,30,30,0.12);
+    padding:18px; box-sizing:border-box; display:flex; flex-direction:column; gap:12px;
+  }
+  #sceneArea {
+    height:300px; border-radius:8px; background:#ccebe6; display:flex; align-items:center; justify-content:center;
+    font-size:28px; color:var(--accent); text-align:center; padding:20px;
+  }
+  #textBox {
+    height:140px; overflow:auto; border-radius:8px; padding:12px; background:#f8fffd; border:2px solid rgba(11,107,99,0.08);
+    font-size:18px; line-height:1.45; color:#033b36;
+  }
+  #controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+  .btn {
+    background:var(--accent); color:white; border:none; padding:10px 16px; border-radius:8px; cursor:pointer; font-weight:600;
+  }
+  .btn.secondary { background:#0b8f77aa; }
+  .btn.ghost { background:#fff; color:var(--accent); border:2px solid var(--accent); }
+  .game-footer { margin-top:auto; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .mini-area { margin-top:8px; }
+  .kbd { display:inline-block; padding:6px 10px; background:#fff; border-radius:6px; border:1px solid #ddd; margin:3px; }
+  #progressBar { height:12px; background:#e6f3f1; border-radius:8px; overflow:hidden; width:100%; }
+  #progressInner { height:100%; width:0%; background:var(--accent); transition:width .25s linear; }
+  .small { font-size:14px; color:var(--muted); }
+  .status { display:flex; gap:10px; align-items:center; }
+  .chip { background:#e8fffb; padding:6px 10px; border-radius:999px; border:1px solid #bfeee5; color:var(--accent); font-weight:600; }
+  footer { font-size:13px; color:#2b6b62; opacity:.9; margin-top:10px; }
+</style>
+</head>
+<body>
+  <div class="game" id="game">
+    <div id="sceneArea">🌴 Echo Island — The Four Keys 🌴</div>
+
+    <div id="textBox"></div>
+
+    <div id="controls"></div>
+
+    <div class="mini-area" id="miniArea"></div>
+
+    <div class="game-footer">
+      <div class="status">
+        <div class="chip" id="keyC">Courage ✦</div>
+        <div class="chip" id="keyL">Logic ✦</div>
+        <div class="chip" id="keyP">Patience ✦</div>
+        <div class="chip" id="keyB">Balance ✦</div>
+      </div>
+      <div class="small">Press buttons or use keyboard where prompted</div>
+    </div>
+  </div>
+
+<script>
+// ----------------- Game data -----------------
+const scenes = [
+  { id:'intro',
+    sceneText:'A soft breeze over Echo Island. The four explorers live here: Nadear, Petch, Cherry, and Noah.',
+    dialogue: [
+      "Narrator: Good morning everyone. Today we present: The Four Keys of Echo Island.",
+      "Narrator: Characters: Nadear, Petch, Cherry, Noah. I am the narrator - Yahya.",
+      "Narrator: One morning, the ground shook and a tall stone pillar rose from the earth.",
+      "Petch: What was that sound?!",
+      "Cherry: Look! A stone pillar came out!",
+      "Noah: There are words written on it...",
+      "Nadear: Petch, can you read it?",
+      "Petch: 'Four keys. Four strengths. Open only with teamwork.'",
+      "Noah: Then we must find the keys — together."
+    ]
+  },
+  { id:'courage', sceneText:'The first key is atop a broken tower. It looks scary to climb.', dialogue:[
+    "Narrator: Petch volunteers to climb. He must show courage and memory.",
+    "Noah: Be careful!",
+    "Petch: I'll try my best."
+  ], mini:'courage' },
+  { id:'logic', sceneText:'The second key is inside a locked metal box with dials.', dialogue:[
+    "Narrator: The box shows five numbers. Petch studies the mechanism.",
+    "Cherry: Think carefully."
+  ], mini:'logic' },
+  { id:'patience', sceneText:'The third key is under tangled, thorny vines.', dialogue:[
+    "Narrator: The vines are delicate. Nadear must be patient and careful.",
+    "Noah: Rushing will break the key."
+  ], mini:'patience' },
+  { id:'balance', sceneText:'The final key sits on a narrow stone ledge across a gap.', dialogue:[
+    "Narrator: The ledge is narrow. Cherry must keep perfect balance.",
+    "Petch: We will guide you from here."
+  ], mini:'balance' },
+  { id:'final', sceneText:'They return to the pillar and place the keys.', dialogue:[
+    "Narrator: They put the keys into the pillar.",
+    "Nadear: What does it say inside?",
+    "Cherry: 'Courage, Logic, Patience, Balance — teamwork unlocks all things.'",
+    "Petch: So teamwork is the true treasure.",
+    "Noah: We are stronger together."
+  ]}
+];
+
+let state = {
+  sceneIndex:0,
+  dialogueIndex:0,
+  keys: { courage:false, logic:false, patience:false, balance:false }
+};
+
+// ----------------- UI refs -----------------
+const sceneArea = document.getElementById('sceneArea');
+const textBox = document.getElementById('textBox');
+const controls = document.getElementById('controls');
+const miniArea = document.getElementById('miniArea');
+const chips = { c:document.getElementById('keyC'), l:document.getElementById('keyL'), p:document.getElementById('keyP'), b:document.getElementById('keyB') };
+
+// ----------------- Utilities -----------------
+function typeWrite(text, cb=null, speed=18) {
+  textBox.innerHTML = '';
+  let i=0;
+  const timer = setInterval(()=> {
+    textBox.innerHTML += text.charAt(i);
+    i++;
+    if(i>=text.length) { clearInterval(timer); if(cb) cb(); }
+  }, speed);
+}
+
+function clearControls(){ controls.innerHTML=''; miniArea.innerHTML=''; }
+function setSceneTitle(t){ sceneArea.textContent = t; }
+function updateChips(){
+  chips.c.style.opacity = state.keys.courage?1:.35;
+  chips.l.style.opacity = state.keys.logic?1:.35;
+  chips.p.style.opacity = state.keys.patience?1:.35;
+  chips.b.style.opacity = state.keys.balance?1:.35;
+}
+
+// ----------------- Gameplay flow -----------------
+function startScene(){
+  clearControls();
+  miniArea.innerHTML = '';
+  const sc = scenes[state.sceneIndex];
+  setSceneTitle(sc.sceneText);
+  state.dialogueIndex = 0;
+  showDialogue();
+}
+
+function showDialogue(){
+  clearControls();
+  const sc = scenes[state.sceneIndex];
+  if(state.dialogueIndex < sc.dialogue.length){
+    typeWrite(sc.dialogue[state.dialogueIndex], ()=> {
+      // show Next button
+      const btn = document.createElement('button');
+      btn.className='btn';
+      btn.textContent = state.dialogueIndex < sc.dialogue.length-1 ? 'Next' : 'Continue';
+      btn.onclick = ()=> { state.dialogueIndex++; showDialogue(); };
+      controls.appendChild(btn);
+      // allow skipping fast
+      const skip = document.createElement('button');
+      skip.className='btn secondary';
+      skip.textContent = 'Skip';
+      skip.onclick = ()=> { state.dialogueIndex = sc.dialogue.length; showDialogue(); };
+      controls.appendChild(skip);
+    });
+  } else {
+    // end of dialogue -> if mini-game exists and not yet solved, start it; otherwise advance
+    if(sc.mini && !state.keys[sc.mini]) {
+      // Start mini-game
+      startMini(sc.mini);
+    } else {
+      const btn = document.createElement('button');
+      btn.className='btn';
+      btn.textContent = 'Proceed';
+      btn.onclick = ()=> { state.sceneIndex++; if(state.sceneIndex>=scenes.length) showEnding(); else startScene(); };
+      controls.appendChild(btn);
+    }
+  }
+}
+
+// ----------------- Mini-games -----------------
+function startMini(type){
+  clearControls();
+  miniArea.innerHTML='';
+  setSceneTitle('(Mini-game) ' + type.toUpperCase());
+  if(type==='courage') startCourage();
+  else if(type==='logic') startLogic();
+  else if(type==='patience') startPatience();
+  else if(type==='balance') startBalance();
+}
+
+/* ===== Courage: memory + input =====
+   - show sequence briefly, then hide
+   - player repeats by pressing W/A/D buttons (or keyboard)
+   - retry without leaving scene
+*/
+function startCourage(){
+  const length = 8; // steps
+  const options = ['W','A','D'];
+  const sequence = Array.from({length}, ()=> options[Math.floor(Math.random()*options.length)]);
+  // UI
+  const info = document.createElement('div'); info.className='small';
+  info.innerHTML = 'Watch the sequence carefully (appears for 2.5s), then repeat it.';
+  miniArea.appendChild(info);
+  const seqEl = document.createElement('div'); seqEl.style.margin='10px 0'; seqEl.style.fontSize='20px';
+  seqEl.textContent = sequence.join(' ');
+  miniArea.appendChild(seqEl);
+
+  // show for short time then hide
+  setTimeout(()=> {
+    seqEl.textContent = '● ● ● ● ● ● ● ●  (hidden)';
+    // show input buttons
+    addCourageInput(sequence);
+  }, 2500);
+  // immediate option to reveal if player wants
+  const revealBtn = document.createElement('button');
+  revealBtn.className='btn ghost';
+  revealBtn.textContent = 'Reveal sequence';
+  revealBtn.onclick = ()=> { seqEl.textContent = sequence.join(' '); };
+  miniArea.appendChild(revealBtn);
+  // cancel / restart
+  const restartBtn = document.createElement('button');
+  restartBtn.className='btn secondary';
+  restartBtn.textContent = 'Restart Sequence';
+  restartBtn.onclick = ()=> { startCourage(); };
+  miniArea.appendChild(restartBtn);
+}
+
+function addCourageInput(sequence){
+  const inputDiv = document.createElement('div'); inputDiv.style.marginTop='8px';
+  const info = document.createElement('div'); info.className='small'; info.textContent = 'Click buttons or press keys W / A / D in order.';
+  inputDiv.appendChild(info);
+  const progress = document.createElement('div'); progress.className='small'; progress.style.margin='8px 0'; progress.textContent = `Progress: 0 / ${sequence.length}`;
+  inputDiv.appendChild(progress);
+  const btns = document.createElement('div');
+
+  let idx = 0;
+  function handleInput(ch){
+    if(ch === sequence[idx]){
+      idx++;
+      progress.textContent = `Progress: ${idx} / ${sequence.length}`;
+      if(idx === sequence.length){
+        // success
+        state.keys.courage = true; updateChips();
+        miniArea.innerHTML = `<div class="small">✅ Petch reached the top! First key collected!</div>`;
+        const cont = document.createElement('button'); cont.className='btn'; cont.textContent='Continue'; cont.onclick=()=> { state.sceneIndex++; startScene(); };
+        controls.appendChild(cont);
+      }
+    } else {
+      // fail: show message and Retry / Reveal / Quit
+      miniArea.innerHTML = '';
+      const msg = document.createElement('div'); msg.textContent = '⚠ Petch slipped! That was wrong.';
+      miniArea.appendChild(msg);
+      const retry = document.createElement('button'); retry.className='btn'; retry.textContent='Retry'; retry.onclick=()=> startCourage();
+      const reveal = document.createElement('button'); reveal.className='btn secondary'; reveal.textContent='Show sequence'; reveal.onclick=()=> { startCourage(); setTimeout(()=>{ /* reveal handled there */ },10); };
+      const skip = document.createElement('button'); skip.className='btn ghost'; skip.textContent='Skip mini-game'; skip.onclick=()=> { state.sceneIndex++; startScene(); };
+      miniArea.appendChild(retry); miniArea.appendChild(reveal); miniArea.appendChild(skip);
+    }
+  }
+
+  ['W','A','D'].forEach(ch => {
+    const b = document.createElement('button');
+    b.className='btn';
+    b.textContent = ch;
+    b.onclick = ()=> handleInput(ch);
+    btns.appendChild(b);
+  });
+  inputDiv.appendChild(btns);
+  miniArea.appendChild(inputDiv);
+
+  // keyboard support
+  function keyListener(e){
+    const k = e.key.toUpperCase();
+    if(['W','A','D'].includes(k)) handleInput(k);
+  }
+  window.addEventListener('keydown', keyListener);
+  // remove listener upon leaving miniArea - ensure no duplicate listeners. We'll add a small wrapper to remove when scene changes:
+  controls._cleanup = ()=> { window.removeEventListener('keydown', keyListener); };
+}
+
+/* ===== Logic: number puzzle with 3 attempts =====
+   - random number 1..5
+   - 3 attempts, then retry option
+*/
+function startLogic(){
+  const secret = Math.floor(Math.random()*5)+1;
+  miniArea.innerHTML = '';
+  const info = document.createElement('div'); info.textContent = 'Guess the correct number (1–5). 3 attempts allowed.';
+  miniArea.appendChild(info);
+  const attemptsEl = document.createElement('div'); attemptsEl.className='small'; attemptsEl.textContent='Attempts left: 3';
+  miniArea.appendChild(attemptsEl);
+
+  let attempts = 3;
+  const btnWrap = document.createElement('div');
+
+  for(let i=1;i<=5;i++){
+    const b = document.createElement('button'); b.className='btn'; b.textContent = i;
+    b.onclick = ()=> {
+      attempts--;
+      if(i === secret){
+        state.keys.logic = true; updateChips();
+        miniArea.innerHTML = `<div class="small">✅ Correct! The box clicked open and the second key is yours.</div>`;
+        const cont = document.createElement('button'); cont.className='btn'; cont.textContent='Continue'; cont.onclick=()=> { state.sceneIndex++; startScene(); };
+        controls.appendChild(cont);
+      } else {
+        attemptsEl.textContent = `Attempts left: ${attempts}`;
+        if(attempts<=0){
+          miniArea.innerHTML = `<div>❌ Out of attempts. The number was ${secret}.</div>`;
+          const retry = document.createElement('button'); retry.className='btn'; retry.textContent='Retry'; retry.onclick=()=> startLogic();
+          const skip = document.createElement('button'); skip.className='btn ghost'; skip.textContent='Skip'; skip.onclick=()=> { state.sceneIndex++; startScene(); };
+          miniArea.appendChild(retry); miniArea.appendChild(skip);
+        } else {
+          // feedback
+          const hint = document.createElement('div'); hint.className='small'; hint.textContent = i < secret ? 'Too low.' : 'Too high.';
+          miniArea.appendChild(hint);
+        }
+      }
+    };
+    btnWrap.appendChild(b);
+  }
+  miniArea.appendChild(btnWrap);
+}
+
+/* ===== Patience: sequence of actions with timing leniency =====
+   - random sequence of 'pull' / 'twist' length 5
+   - player must press the correct actions in order
+   - if wrong -> retry / reveal / skip
+*/
+function startPatience(){
+  const options = ['pull','twist'];
+  const seqLen = 6;
+  const sequence = Array.from({length: seqLen}, ()=> options[Math.floor(Math.random()*options.length)]);
+  miniArea.innerHTML = '';
+  const info = document.createElement('div'); info.textContent = 'Carefully remove the vines: follow the correct action sequence (pull/twist).';
+  miniArea.appendChild(info);
+  const hint = document.createElement('div'); hint.className='small'; hint.textContent = 'You can reveal the sequence if stuck.';
+  miniArea.appendChild(hint);
+  const seqView = document.createElement('div'); seqView.style.margin='8px 0'; seqView.textContent = 'Sequence hidden';
+  miniArea.appendChild(seqView);
+
+  // reveal briefly or allow reveal button
+  const revealBtn = document.createElement('button'); revealBtn.className='btn secondary'; revealBtn.textContent='Peek sequence (2s)';
+  revealBtn.onclick = ()=> {
+    seqView.textContent = sequence.join(' • ');
+    setTimeout(()=> seqView.textContent = 'Sequence hidden', 2000);
+  };
+  miniArea.appendChild(revealBtn);
+
+  const controlsDiv = document.createElement('div'); controlsDiv.style.marginTop='8px';
+  let idx=0;
+  const progress = document.createElement('div'); progress.className='small'; progress.textContent=`Progress: ${idx}/${sequence.length}`;
+  miniArea.appendChild(progress);
+
+  const pullBtn = document.createElement('button'); pullBtn.className='btn'; pullBtn.textContent='Pull';
+  const twistBtn = document.createElement('button'); twistBtn.className='btn'; twistBtn.textContent='Twist';
+
+  function check(action){
+    if(action===sequence[idx]){
+      idx++; progress.textContent=`Progress: ${idx}/${sequence.length}`;
+      if(idx>=sequence.length){
+        state.keys.patience = true; updateChips();
+        miniArea.innerHTML = `<div class="small">✅ The vines were removed gently. Third key collected!</div>`;
+        const cont = document.createElement('button'); cont.className='btn'; cont.textContent='Continue'; cont.onclick=()=> { state.sceneIndex++; startScene(); };
+        controls.appendChild(cont);
+      }
+    } else {
+      miniArea.innerHTML = '';
+      const err = document.createElement('div'); err.textContent='⚠ You rushed or did wrong action. The vines tightened.';
+      miniArea.appendChild(err);
+      const retry = document.createElement('button'); retry.className='btn'; retry.textContent='Retry'; retry.onclick=()=> startPatience();
+      const reveal = document.createElement('button'); reveal.className='btn secondary'; reveal.textContent='Show sequence'; reveal.onclick=()=> { seqView.textContent = sequence.join(' • '); };
+      const skip = document.createElement('button'); skip.className='btn ghost'; skip.textContent='Skip'; skip.onclick=()=> { state.sceneIndex++; startScene(); };
+      miniArea.appendChild(retry); miniArea.appendChild(reveal); miniArea.appendChild(skip);
+    }
+  }
+
+  pullBtn.onclick = ()=> check('pull');
+  twistBtn.onclick = ()=> check('twist');
+  controlsDiv.appendChild(pullBtn); controlsDiv.appendChild(twistBtn);
+  miniArea.appendChild(controlsDiv);
+}
+
+/* ===== Balance: longer sequence of L/R with visual progress =====
+   - player presses L/R (buttons or keyboard)
+   - succeed -> key collected; fail -> retry
+*/
+function startBalance(){
+  const seq = Array.from({length:7}, ()=> ['L','R'][Math.floor(Math.random()*2)]);
+  miniArea.innerHTML = '';
+  const info = document.createElement('div'); info.textContent = 'Walk the narrow ledge: press L or R in the right order.';
+  miniArea.appendChild(info);
+  const seqView = document.createElement('div'); seqView.style.margin='8px 0'; seqView.textContent = seq.join(' ');
+  miniArea.appendChild(seqView);
+
+  let idx=0;
+  const progressBar = document.createElement('div'); progressBar.id='progressBar'; progressBar.style.width='100%';
+  const inner = document.createElement('div'); inner.id='progressInner'; inner.style.width='0%'; inner.style.height='12px'; inner.style.background='#0b6b63'; inner.style.borderRadius='8px';
+  progressBar.appendChild(inner);
+  miniArea.appendChild(progressBar);
+
+  const btnL = document.createElement('button'); btnL.className='btn'; btnL.textContent='L';
+  const btnR = document.createElement('button'); btnR.className='btn'; btnR.textContent='R';
+  miniArea.appendChild(btnL); miniArea.appendChild(btnR);
+
+  function updateProgress(){
+    inner.style.width = `${Math.round((idx/seq.length)*100)}%`;
+  }
+
+  function handle(ch){
+    if(ch === seq[idx]){
+      idx++; updateProgress();
+      if(idx>=seq.length){
+        state.keys.balance = true; updateChips();
+        miniArea.innerHTML = `<div class="small">✅ Cherry crossed safely! Fourth key collected!</div>`;
+        const cont = document.createElement('button'); cont.className='btn'; cont.textContent='Continue'; cont.onclick=()=> { state.sceneIndex++; startScene(); };
+        controls.appendChild(cont);
+      }
+    } else {
+      miniArea.innerHTML = '';
+      const err = document.createElement('div'); err.textContent='⚠ You lost balance and fell! Try again.';
+      miniArea.appendChild(err);
+      const retry = document.createElement('button'); retry.className='btn'; retry.textContent='Retry'; retry.onclick=()=> startBalance();
+      const skip = document.createElement('button'); skip.className='btn ghost'; skip.textContent='Skip'; skip.onclick=()=> { state.sceneIndex++; startScene(); };
+      miniArea.appendChild(retry); miniArea.appendChild(skip);
+    }
+  }
+
+  btnL.onclick = ()=> handle('L');
+  btnR.onclick = ()=> handle('R');
+
+  // keyboard support for L/R
+  function keyL(e){ if(e.key.toUpperCase()==='L' || e.key === ',') handle('L'); else if(e.key.toUpperCase()==='R' || e.key === '.') handle('R'); }
+  window.addEventListener('keydown', keyL);
+  controls._cleanup = ()=> window.removeEventListener('keydown', keyL);
+}
+
+// ----------------- Ending -----------------
+function showEnding(){
+  clearControls();
+  let count = Object.values(state.keys).filter(Boolean).length;
+  setSceneTitle('The Pillar Opens');
+  let msg = `You collected ${count}/4 keys.\n\n`;
+  if(count === 4) {
+    msg += "Perfect! All four keys—teamwork unlocked the secret. The explorers celebrate together.";
+  } else if(count >= 2) {
+    msg += "Not all keys were collected, but the explorers still learned that teamwork matters.";
+  } else {
+    msg += "They didn't collect many keys, but the lesson about trying together remains.";
+  }
+  typeWrite(msg, ()=> {
+    const playAgain = document.createElement('button'); playAgain.className='btn'; playAgain.textContent='Play Again'; playAgain.onclick=()=> location.reload();
+    controls.appendChild(playAgain);
+  });
+}
+
+// ----------------- Start game -----------------
+function setSceneTitle(t){ sceneArea.textContent = t; }
+function clearControls(){ controls.innerHTML=''; if(controls._cleanup) { controls._cleanup(); controls._cleanup=null; } miniArea.innerHTML=''; }
+startScene = startScene.bind(this);
+startScene();
+updateChips();
+</script>
+
+</body>
+</html>
